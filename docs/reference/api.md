@@ -15,6 +15,45 @@ Use the [safe scan lifecycle](../guide/reading-ndef.md#session-lifecycle) before
 
 Await cleanup before starting another request. Choose the getter or platform method from the [technology table](./compatibility.md), then consult the public declarations for its command signature and result.
 
+## Shared scan sessions and tag history
+
+Tag-event scans are shared by the whole app. Any number of pages may call
+`registerTagEvent()`; the native reader starts once and stops when the last page
+calls `unregisterTagEvent()`. Every subscribed page receives the first discovery
+of a card. Repeated discoveries with the same tag identity inside the short
+de-duplication window are ignored, and a page that unsubscribes never receives a
+late card.
+
+`setEventListener()` adds a listener and returns an unsubscribe function. Use the
+returned function (or `removeEventListener()`) when a page unmounts. Calling
+`setEventListener(name, null)` clears every listener for that event.
+
+Discovered tags are also kept in a persistent tag-history store:
+
+```javascript
+const knownTags = await NfcManager.getKnownTags();
+const lastTag = await NfcManager.getLastTag();
+await NfcManager.removeKnownTag(lastTag?.id);
+```
+
+History survives a page reload and an app restart when persistent storage is
+available. The default store uses an installed
+`@react-native-async-storage/async-storage` native module when present, then
+`localStorage`, and finally an in-process fallback for tests or unsupported
+platforms. Apps can inject any key/value adapter:
+
+```javascript
+NfcManager.setTagStorage({
+  getItem: async key => AsyncStorage.getItem(key),
+  setItem: async (key, value) => AsyncStorage.setItem(key, value),
+  removeItem: async key => AsyncStorage.removeItem(key),
+});
+```
+
+Each stored entry is validated independently, so a malformed record is discarded
+without removing valid cards. Removing or clearing a card updates storage
+immediately.
+
 For example, during an active NDEF request:
 
 ```javascript

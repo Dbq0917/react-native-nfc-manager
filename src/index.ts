@@ -8,6 +8,17 @@ import {
   NfcManagerIOS,
 } from './NfcManagerIOS';
 import * as NfcError from './NfcError';
+import {
+  NfcTagStore,
+  TagStore,
+  InMemoryTagStorage,
+  createDefaultTagStorage,
+  getTagIdentity,
+  tagIdentity,
+  getTagKey,
+  getTagFingerprint,
+  DEFAULT_STORAGE_KEY,
+} from './NfcTagStore';
 
 const nfcManager = (() => {
   if (Platform.OS === 'ios') {
@@ -34,4 +45,19 @@ export {
   NdefStatus,
   NfcError,
   NfcErrorIOS,
+  NfcTagStore,
+  TagStore,
+  InMemoryTagStorage,
+  createDefaultTagStorage,
+  getTagIdentity,
+  tagIdentity,
+  getTagKey,
+  getTagFingerprint,
+  DEFAULT_STORAGE_KEY,
 };
+
+export type {
+  StoredTag,
+  TagStorageAdapter,
+  TagStoreOptions,
+} from './NfcTagStore';

@@ -74,6 +74,10 @@ declare module 'react-native-nfc-manager' {
   export interface GetTagOptions {
     /** Defaults to true. False skips the implicit iOS NDEF read; Android retains discovery-time cached NDEF. */
     readNdef?: boolean;
+    /** Return the most recently stored tag when the native read fails. */
+    fallbackToCached?: boolean;
+    /** Alias for fallbackToCached. */
+    allowCached?: boolean;
   }
 
   export interface TagEvent {
@@ -112,6 +116,69 @@ declare module 'react-native-nfc-manager' {
     icManufacturerCode?: number;
     icSerialNumber?: number[];
   }
+
+  export interface StoredTag extends TagEvent {
+    /** Stable identity used for de-duplication and storage. */
+    key: string;
+    firstSeenAt: number;
+    lastSeenAt: number;
+    seenCount: number;
+  }
+
+  export interface TagStorageAdapter {
+    getItem(key: string): Promise<string | null> | string | null;
+    setItem(key: string, value: string): Promise<void> | void;
+    removeItem(key: string): Promise<void> | void;
+  }
+
+  export interface TagStoreOptions {
+    storage?: TagStorageAdapter;
+    storageKey?: string;
+    now?: () => number;
+    onStorageError?: (error: unknown) => void;
+  }
+
+  export class NfcTagStore {
+    constructor(options?: TagStoreOptions | TagStorageAdapter);
+    ready(): Promise<void>;
+    remember(tag: TagEvent): StoredTag | null;
+    rememberAsync(tag: TagEvent): Promise<StoredTag | null>;
+    add(tag: TagEvent): StoredTag | null;
+    addTag(tag: TagEvent): StoredTag | null;
+    cacheTag(tag: TagEvent): StoredTag | null;
+    getTags(): StoredTag[];
+    getAll(): StoredTag[];
+    getAllTags(): StoredTag[];
+    list(): StoredTag[];
+    getLatest(): StoredTag | null;
+    getLast(): StoredTag | null;
+    latest(): StoredTag | null;
+    getTag(identity: string | TagEvent): StoredTag | null;
+    remove(identity: string | TagEvent): Promise<boolean>;
+    removeTag(identity: string | TagEvent): Promise<boolean>;
+    delete(identity: string | TagEvent): Promise<boolean>;
+    deleteTag(identity: string | TagEvent): Promise<boolean>;
+    forget(identity: string | TagEvent): Promise<boolean>;
+    clear(): Promise<void>;
+    clearTags(): Promise<void>;
+    flush(): Promise<void>;
+    readonly size: number;
+  }
+
+  export const TagStore: typeof NfcTagStore;
+  export const DEFAULT_STORAGE_KEY: string;
+
+  export class InMemoryTagStorage implements TagStorageAdapter {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+  }
+
+  export function createDefaultTagStorage(): TagStorageAdapter;
+  export function getTagIdentity(tag: TagEvent): string | null;
+  export const tagIdentity: typeof getTagIdentity;
+  export const getTagKey: typeof getTagIdentity;
+  export const getTagFingerprint: typeof getTagIdentity;
 
   export interface RegisterTagEventOpts {
     alertMessage?: string;
@@ -284,16 +351,50 @@ declare module 'react-native-nfc-manager' {
     isEnabled(): Promise<boolean>;
     registerTagEvent(options?: RegisterTagEventOpts): Promise<void>;
     unregisterTagEvent(): Promise<void>;
-    setEventListener(name: NfcEvents.DiscoverTag, callback: OnDiscoverTag | null): void;
-    setEventListener(name: NfcEvents.DiscoverBackgroundTag, callback: OnDiscoverTag | null): void;
-    setEventListener(name: NfcEvents.SessionClosed, callback: OnSessionClosed | null): void;
-    setEventListener(name: NfcEvents.StateChanged, callback: OnStateChanged | null): void;
+    setEventListener(name: NfcEvents.DiscoverTag, callback: OnDiscoverTag | null): (() => void) | undefined;
+    setEventListener(name: NfcEvents.DiscoverBackgroundTag, callback: OnDiscoverTag | null): (() => void) | undefined;
+    setEventListener(name: NfcEvents.SessionClosed, callback: OnSessionClosed | null): (() => void) | undefined;
+    setEventListener(name: NfcEvents.StateChanged, callback: OnStateChanged | null): (() => void) | undefined;
+    removeEventListener(name: NfcEvents.DiscoverTag, callback: OnDiscoverTag | null): void;
+    removeEventListener(name: NfcEvents.DiscoverBackgroundTag, callback: OnDiscoverTag | null): void;
+    removeEventListener(name: NfcEvents.SessionClosed, callback: OnSessionClosed | null): void;
+    removeEventListener(name: NfcEvents.StateChanged, callback: OnStateChanged | null): void;
+    clearEventListeners(name?: NfcEvents): void;
     requestTechnology(
       tech: NfcTech | NfcTech[],
       options?: RegisterTagEventOpts,
     ): Promise<NfcTech | null>;
     cancelTechnologyRequest: (options?: CancelTechReqOpts) => Promise<void>;
     getTag: (options?: GetTagOptions) => Promise<TagEvent | null>;
+    /** Wait for the persisted tag history to be loaded. */
+    ready(): Promise<void>;
+    /** Tags discovered by this manager, newest first. */
+    getKnownTags(): Promise<StoredTag[]>;
+    getStoredTags(): Promise<StoredTag[]>;
+    getCachedTags(): Promise<StoredTag[]>;
+    getTagHistory(): Promise<StoredTag[]>;
+    getTags(): Promise<StoredTag[]>;
+    getAllTags(): Promise<StoredTag[]>;
+    listTags(): Promise<StoredTag[]>;
+    getKnownTag(identity: string | TagEvent): Promise<StoredTag | null>;
+    getStoredTag(identity: string | TagEvent): Promise<StoredTag | null>;
+    getCachedTag(identity: string | TagEvent): Promise<StoredTag | null>;
+    getLastTag(): Promise<StoredTag | null>;
+    getLatestTag(): Promise<StoredTag | null>;
+    removeKnownTag(identity: string | TagEvent): Promise<boolean>;
+    removeStoredTag(identity: string | TagEvent): Promise<boolean>;
+    removeTag(identity: string | TagEvent): Promise<boolean>;
+    deleteTag(identity: string | TagEvent): Promise<boolean>;
+    deleteKnownTag(identity: string | TagEvent): Promise<boolean>;
+    forgetTag(identity: string | TagEvent): Promise<boolean>;
+    clearKnownTags(): Promise<void>;
+    clearStoredTags(): Promise<void>;
+    clearTagHistory(): Promise<void>;
+    clearTags(): Promise<void>;
+    setTagDedupeWindow(milliseconds: number): void;
+    configureTagStore(options: TagStoreOptions | TagStorageAdapter): Promise<void>;
+    setTagStorage(storage: TagStorageAdapter): Promise<void>;
+    readonly tagStore: NfcTagStore;
     getBackgroundTag: () => Promise<TagEvent | null>;
     clearBackgroundTag: () => Promise<void>;
     setAlertMessage: (alertMessage: string) => Promise<void>;
