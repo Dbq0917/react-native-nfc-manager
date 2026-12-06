@@ -14,6 +14,11 @@ import {
   buildNfcExceptionIOS,
   UserCancel,
 } from './NfcError';
+import {
+  TagEventCache,
+  TagCacheOptions,
+  TagCacheAdmitResult,
+} from './TagEventCache';
 
 const NfcEvents = {
   DiscoverTag: 'NfcManagerDiscoverTag',
@@ -46,11 +51,15 @@ const DEFAULT_REGISTER_TAG_EVENT_OPTIONS = {
 } as const;
 
 type NfcEventName = (typeof NfcEvents)[keyof typeof NfcEvents];
-type RegisterTagEventOptions = Partial<typeof DEFAULT_REGISTER_TAG_EVENT_OPTIONS>;
+type RegisterTagEventOptions = Partial<
+  typeof DEFAULT_REGISTER_TAG_EVENT_OPTIONS
+>;
 type WriteNdefOptions = {reconnectAfterWrite?: boolean};
 export type GetTagOptions = {readNdef?: boolean};
 type ClientEventCallback = ((payload: unknown) => void) | null;
-type NativeSubscriptionMap = Partial<Record<NfcEventName, {remove: () => void}>>;
+type NativeSubscriptionMap = Partial<
+  Record<NfcEventName, {remove: () => void}>
+>;
 type ClientListenerMap = Partial<Record<NfcEventName, ClientEventCallback>>;
 type AsyncMethod = (...args: unknown[]) => Promise<unknown>;
 
@@ -65,6 +74,7 @@ async function DoNothing(..._args: unknown[]) {
 class NfcManagerBase {
   _subscriptions: NativeSubscriptionMap;
   _clientListeners: ClientListenerMap;
+  _tagEventCache: TagEventCache | null;
   _ndefHandler: NdefHandler | null;
   _nfcAHandler: NfcAHandler | null;
   _nfcVHandler: NfcVHandler | null;
@@ -73,11 +83,44 @@ class NfcManagerBase {
   constructor() {
     this._subscriptions = {};
     this._clientListeners = {};
+    this._tagEventCache = null;
     this._ndefHandler = null;
     this._nfcAHandler = null;
     this._nfcVHandler = null;
     this._isoDepHandler = null;
     this._subscribeNativeEvents();
+  }
+
+  async enableTagEventCache(
+    options: TagCacheOptions = {},
+  ): Promise<TagEventCache> {
+    const cache = TagEventCache.shared(options);
+    this._tagEventCache = cache;
+    await cache.ready();
+    return cache;
+  }
+
+  disableTagEventCache(): void {
+    this._tagEventCache = null;
+  }
+
+  getTagEventCache(): TagEventCache | null {
+    return this._tagEventCache;
+  }
+
+  async admitTagEvent(tag: unknown): Promise<TagCacheAdmitResult> {
+    if (!this._tagEventCache) {
+      throw new Error(
+        'tag event cache is not enabled, call enableTagEventCache() first',
+      );
+    }
+    return this._tagEventCache.admit(tag);
+  }
+
+  async flushTagEventCache(): Promise<void> {
+    if (this._tagEventCache) {
+      await this._tagEventCache.flush();
+    }
   }
 
   async start() {
@@ -104,7 +147,9 @@ class NfcManagerBase {
   }
 
   async getTag(options: GetTagOptions = {}) {
-    return handleNativeException(callNative('getTag', [options.readNdef ?? true]));
+    return handleNativeException(
+      callNative('getTag', [options.readNdef ?? true]),
+    );
   }
 
   setEventListener(name: NfcEventName, callback: ClientEventCallback) {
@@ -120,9 +165,11 @@ class NfcManagerBase {
 
   requestTechnology: AsyncMethod = async (..._args: unknown[]) => NotImpl();
 
-  restartTechnologyRequestIOS: AsyncMethod = async (..._args: unknown[]) => NotImpl();
+  restartTechnologyRequestIOS: AsyncMethod = async (..._args: unknown[]) =>
+    NotImpl();
 
-  cancelTechnologyRequest: AsyncMethod = async (..._args: unknown[]) => NotImpl();
+  cancelTechnologyRequest: AsyncMethod = async (..._args: unknown[]) =>
+    NotImpl();
 
   getBackgroundTag: AsyncMethod = async (..._args: unknown[]) => NotImpl();
 
@@ -186,8 +233,23 @@ class NfcManagerBase {
 
   _onDiscoverTag = (tag: unknown) => {
     const callback = this._clientListeners[NfcEvents.DiscoverTag];
-    if (callback) {
+    if (callback && !this._tagEventCache) {
       callback(tag);
+      return;
+    }
+
+    if (callback && this._tagEventCache) {
+      this._tagEventCache
+        .admit(tag)
+        .then((result) => {
+          if (result.accepted) {
+            callback(result.entry.tag);
+          }
+        })
+        .catch(() => {
+          // persistence failed: the in-memory ledger still suppresses the
+          // duplicate until flushTagEventCache() succeeds on a later retry
+        });
     }
   };
 
@@ -221,27 +283,26 @@ class NfcManagerBase {
       this._onDiscoverTag,
     );
 
-    this._subscriptions[NfcEvents.DiscoverBackgroundTag] = NfcManagerEmitter.addListener(
-      NfcEvents.DiscoverBackgroundTag,
-      this._onDiscoverBackgroundTag,
-    );
+    this._subscriptions[NfcEvents.DiscoverBackgroundTag] =
+      NfcManagerEmitter.addListener(
+        NfcEvents.DiscoverBackgroundTag,
+        this._onDiscoverBackgroundTag,
+      );
 
     if (Platform.OS === 'ios') {
-      this._subscriptions[
-        NfcEvents.SessionClosed
-      ] = NfcManagerEmitter.addListener(
-        NfcEvents.SessionClosed,
-        this._onSessionClosedIOS,
-      );
+      this._subscriptions[NfcEvents.SessionClosed] =
+        NfcManagerEmitter.addListener(
+          NfcEvents.SessionClosed,
+          this._onSessionClosedIOS,
+        );
     }
 
     if (Platform.OS === 'android') {
-      this._subscriptions[
-        NfcEvents.StateChanged
-      ] = NfcManagerEmitter.addListener(
-        NfcEvents.StateChanged,
-        this._onStateChangedAndroid,
-      );
+      this._subscriptions[NfcEvents.StateChanged] =
+        NfcManagerEmitter.addListener(
+          NfcEvents.StateChanged,
+          this._onStateChangedAndroid,
+        );
     }
   };
 }

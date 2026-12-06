@@ -14,6 +14,13 @@ import NfcManager, {
   type NfcAntennaInfo,
   type RegisterTagEventOpts,
   type TagEvent,
+  TagEventCache,
+  type TagCacheStorage,
+  type TagCacheOptions,
+  type TagCacheAdmitResult,
+  extractTagKey,
+  CACHE_VERSION,
+  DEFAULT_STORAGE_KEY,
 } from 'react-native-nfc-manager';
 
 async function smoke() {
@@ -48,8 +55,10 @@ async function smoke() {
   await NfcManager.invalidateSessionWithErrorIOS();
   await NfcManager.invalidateSessionWithErrorIOS('Unable to read tag');
   const deprecatedPush: Promise<never> = NfcManager.setNdefPushMessage([]);
-  const antennaInfo: NfcAntennaInfo | null = await NfcManager.getNfcAntennaInfo();
-  const antennaX: number | undefined = antennaInfo?.availableNfcAntennas[0]?.locationX;
+  const antennaInfo: NfcAntennaInfo | null =
+    await NfcManager.getNfcAntennaInfo();
+  const antennaX: number | undefined =
+    antennaInfo?.availableNfcAntennas[0]?.locationX;
   void directNdef;
   void antennaX;
   void cachedNdef;
@@ -104,7 +113,12 @@ async function smoke() {
     historicalBytes: [0x80],
     hiLayerResponse: [0xff],
   };
-  const androidRecord: NdefRecord = {id: '01', tnf: 1, type: [0x54], payload: []};
+  const androidRecord: NdefRecord = {
+    id: '01',
+    tnf: 1,
+    type: [0x54],
+    payload: [],
+  };
   const iosRecord: NdefRecord = {id: [0x01], tnf: 1, type: [0x54], payload: []};
   const ndefRecords = tagWithoutNdef.ndefMessage ?? [];
   // @ts-expect-error ndefMessage is absent from some native tag results
@@ -128,7 +142,9 @@ async function smoke() {
     void state;
   });
 
-  await NfcManager.mifareClassicHandlerAndroid.mifareClassicGetBlockCountInSector(1);
+  await NfcManager.mifareClassicHandlerAndroid.mifareClassicGetBlockCountInSector(
+    1,
+  );
   await NfcManager.mifareClassicHandlerAndroid.mifareClassicReadSector(1);
   await NfcManager.iso15693HandlerIOS.stayQuite();
   await NfcManager.iso15693HandlerIOS.stayQuiet();
@@ -165,9 +181,38 @@ async function smoke() {
   void ___;
   void ____;
   void _____;
-  const nativeDetail: string | undefined = new NfcError.SecurityViolation().nativeDetail;
+  const nativeDetail: string | undefined = new NfcError.SecurityViolation()
+    .nativeDetail;
   void nativeDetail;
   void NfcErrorIOS.errCodes.userCancel;
+
+  const storage: TagCacheStorage = {
+    getItem: async () => null,
+    setItem: async () => undefined,
+    removeItem: async () => undefined,
+  };
+  const cacheOptions: TagCacheOptions = {
+    storage,
+    storageKey: DEFAULT_STORAGE_KEY,
+    maxEntries: 500,
+    maxAgeMs: 0,
+  };
+  const cache: TagEventCache = await NfcManager.enableTagEventCache(
+    cacheOptions,
+  );
+  const sameCache: TagEventCache = TagEventCache.shared(cacheOptions);
+  void sameCache;
+  const key: string = extractTagKey({id: '04A2B5'});
+  void key;
+  const admit: TagCacheAdmitResult = await NfcManager.admitTagEvent({
+    id: '04A2B5',
+  });
+  void admit.accepted;
+  void cache.has('04A2B5');
+  void cache.get('04A2B5')?.count;
+  await NfcManager.flushTagEventCache();
+  NfcManager.disableTagEventCache();
+  void CACHE_VERSION;
 }
 
 void smoke;

@@ -278,6 +278,69 @@ declare module 'react-native-nfc-manager' {
   type OnSessionClosed = (error?: NfcError.NfcErrorBase) => void;
   type OnStateChanged = (evt: {state: string}) => void;
 
+  /** One card-number entry kept in the persistent tag event ledger. */
+  export interface TagCacheEntry {
+    key: string;
+    tag: Record<string, unknown>;
+    firstSeen: number;
+    lastSeen: number;
+    count: number;
+  }
+
+  /** On-disk shape of the ledger, versioned for backward compatibility. */
+  export interface TagCachePersistedShape {
+    version: number;
+    entries: Record<string, TagCacheEntry>;
+  }
+
+  /**
+   * Storage adapter contract. `@react-native-async-storage/async-storage`
+   * satisfies this shape directly; any key-value store with these three
+   * methods works as well.
+   */
+  export interface TagCacheStorage {
+    getItem(key: string): Promise<string | null>;
+    setItem(key: string, value: string): Promise<void>;
+    removeItem(key: string): Promise<void>;
+  }
+
+  export interface TagCacheOptions {
+    /** Persistence adapter; omit for a process-lifetime in-memory ledger. */
+    storage?: TagCacheStorage | null;
+    /** Storage key; instances sharing a key share one ledger. */
+    storageKey?: string;
+    /** Keep at most this many entries, dropping the oldest first. */
+    maxEntries?: number;
+    /** Entries unseen for this long expire; 0 disables expiry. */
+    maxAgeMs?: number;
+  }
+
+  export interface TagCacheAdmitResult {
+    /** True only for the first admission of a card number. */
+    accepted: boolean;
+    key: string;
+    entry: TagCacheEntry;
+  }
+
+  export class TagEventCache {
+    static shared(options?: TagCacheOptions): TagEventCache;
+    static resetSharedInstances(): void;
+    constructor(options?: TagCacheOptions);
+    ready(): Promise<void>;
+    extractKey(tag: unknown): string;
+    has(tagOrKey: unknown): boolean;
+    get(tagOrKey: unknown): TagCacheEntry | undefined;
+    getAllEntries(): TagCacheEntry[];
+    admit(tag: unknown): Promise<TagCacheAdmitResult>;
+    remove(tagOrKey: unknown): Promise<void>;
+    clear(): Promise<void>;
+    flush(): Promise<void>;
+  }
+
+  export function extractTagKey(tag: unknown): string;
+  export const CACHE_VERSION: number;
+  export const DEFAULT_STORAGE_KEY: string;
+
   interface NfcManager {
     start(): Promise<void>;
     isSupported(tech?: NfcTech | ''): Promise<boolean>;
@@ -288,6 +351,16 @@ declare module 'react-native-nfc-manager' {
     setEventListener(name: NfcEvents.DiscoverBackgroundTag, callback: OnDiscoverTag | null): void;
     setEventListener(name: NfcEvents.SessionClosed, callback: OnSessionClosed | null): void;
     setEventListener(name: NfcEvents.StateChanged, callback: OnStateChanged | null): void;
+    /**
+     * Enables persistent card-number deduplication for DiscoverTag events.
+     * All windows/callers passing the same storageKey share one ledger.
+     */
+    enableTagEventCache(options?: TagCacheOptions): Promise<TagEventCache>;
+    disableTagEventCache(): void;
+    getTagEventCache(): TagEventCache | null;
+    admitTagEvent(tag: unknown): Promise<TagCacheAdmitResult>;
+    /** Retries a previously failed persistence once storage is healthy. */
+    flushTagEventCache(): Promise<void>;
     requestTechnology(
       tech: NfcTech | NfcTech[],
       options?: RegisterTagEventOpts,

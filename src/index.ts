@@ -8,6 +8,19 @@ import {
   NfcManagerIOS,
 } from './NfcManagerIOS';
 import * as NfcError from './NfcError';
+import {
+  TagEventCache,
+  extractTagKey,
+  CACHE_VERSION,
+  DEFAULT_STORAGE_KEY,
+} from './TagEventCache';
+import type {
+  TagCacheStorage,
+  TagCacheOptions,
+  TagCacheEntry,
+  TagCacheAdmitResult,
+  TagCachePersistedShape,
+} from './TagEventCache';
 
 const nfcManager = (() => {
   if (Platform.OS === 'ios') {
@@ -34,4 +47,16 @@ export {
   NdefStatus,
   NfcError,
   NfcErrorIOS,
+  TagEventCache,
+  extractTagKey,
+  CACHE_VERSION,
+  DEFAULT_STORAGE_KEY,
+};
+
+export type {
+  TagCacheStorage,
+  TagCacheOptions,
+  TagCacheEntry,
+  TagCacheAdmitResult,
+  TagCachePersistedShape,
 };
